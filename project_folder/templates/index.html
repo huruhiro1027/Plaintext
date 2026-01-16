@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini News System</title>
+    <style>
+        body { font-family: sans-serif; background-color: #f0f2f5; padding: 20px; text-align: center; }
+        h1 { color: #333; }
+        
+        /* カテゴリボタン */
+        .controls { margin: 20px 0; display: flex; justify-content: center; gap: 10px; }
+        .btn {
+            padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer;
+            font-size: 16px; font-weight: bold; background-color: #ddd; color: #333;
+            transition: 0.3s;
+        }
+        .btn:hover { background-color: #bbb; }
+        .btn.active { background-color: #007bff; color: white; }
+
+        /* ニュースリスト */
+        #news-list { list-style: none; padding: 0; max-width: 700px; margin: 0 auto; text-align: left; }
+        .news-card {
+            background: white; padding: 15px; margin-bottom: 10px; border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: flex; justify-content: space-between; align-items: center;
+        }
+        .news-link { text-decoration: none; color: #333; font-size: 16px; font-weight: bold; flex-grow: 1; margin-right: 10px; }
+        .news-link:hover { color: #007bff; text-decoration: underline; }
+
+        /* Geminiタグ */
+        .gemini-tag {
+            background: linear-gradient(90deg, #ff9a9e 0%, #fecfef 99%, #fecfef 100%);
+            color: #d63384; padding: 4px 10px; border-radius: 15px; font-size: 12px; font-weight: bold;
+            white-space: nowrap; border: 1px solid #fad0c4;
+        }
+
+        /* ロード画面 */
+        #loading { display: none; margin-top: 20px; font-size: 18px; color: #555; }
+        .spinner { display: inline-block; width: 20px; height: 20px; border: 3px solid #ccc; border-top-color: #007bff; border-radius: 50%; animation: spin 1s infinite linear; vertical-align: middle; margin-right: 8px;}
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <h1>Gemini AI ニュースリーダー</h1>
+    <p>カテゴリを選択すると、AIがリアルタイムにニュースを解析します</p>
+
+    <div class="controls">
+        <button class="btn" onclick="loadNews('it', this)">IT・科学</button>
+        <button class="btn" onclick="loadNews('economy', this)">経済</button>
+        <button class="btn" onclick="loadNews('sports', this)">スポーツ</button>
+    </div>
+
+    <div id="loading">
+        <div class="spinner"></div>Geminiがタグ付け中... (数秒かかります)
+    </div>
+
+    <ul id="news-list"></ul>
+
+    <script>
+        async function loadNews(category, btn) {
+            // UI更新
+            document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            
+            const list = document.getElementById('news-list');
+            const loader = document.getElementById('loading');
+            
+            list.innerHTML = ''; // クリア
+            loader.style.display = 'block'; // ロード表示
+
+            try {
+                // バックエンドへリクエスト
+                const res = await fetch('/get_news', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ category: category })
+                });
+                
+                const data = await res.json();
+                loader.style.display = 'none'; // ロード非表示
+
+                if (data.news) {
+                    data.news.forEach(item => {
+                        const li = document.createElement('li');
+                        li.className = 'news-card';
+                        li.innerHTML = `
+                            <a href="${item.link}" target="_blank" class="news-link">${item.title}</a>
+                            <span class="gemini-tag">✨ ${item.tag}</span>
+                        `;
+                        list.appendChild(li);
+                    });
+                }
+            } catch (err) {
+                console.error(err);
+                loader.innerText = "エラーが発生しました";
+            }
+        }
+        
+        // 初期ロード
+        document.querySelector('.btn').click();
+    </script>
+</body>
+</html>
