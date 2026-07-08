@@ -77,8 +77,13 @@ def index():
 
 @app.route('/get_news', methods=['POST'])
 def get_news():
-    data = request.json
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body"}), 400
+
     category = data.get('category')
+    if not isinstance(category, str):
+        return jsonify({"error": "Invalid category"}), 400
 
     rss_url = RSS_FEEDS.get(category)
     if not rss_url:
@@ -104,4 +109,5 @@ def get_news():
     return jsonify({"news": news_list})
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    debug = os.getenv("FLASK_DEBUG", "0").lower() in ("1", "true", "yes")
+    app.run(debug=debug, port=5000)
