@@ -1,0 +1,3 @@
+-r project_folder/requirements.txt
+pytest
+pytest-cov
