@@ -58,6 +58,16 @@
     <ul id="news-list"></ul>
 
     <script>
+        // Returns the URL only if it uses the http/https scheme, otherwise "#".
+        function safeUrl(url) {
+            try {
+                const parsed = new URL(url, window.location.origin);
+                return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : '#';
+            } catch (e) {
+                return '#';
+            }
+        }
+
         async function loadNews(category, btn) {
             // UI更新
             document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
@@ -84,10 +94,21 @@
                     data.news.forEach(item => {
                         const li = document.createElement('li');
                         li.className = 'news-card';
-                        li.innerHTML = `
-                            <a href="${item.link}" target="_blank" class="news-link">${item.title}</a>
-                            <span class="gemini-tag">✨ ${item.tag}</span>
-                        `;
+
+                        const link = document.createElement('a');
+                        link.className = 'news-link';
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        // Only allow safe http(s) URLs to avoid javascript:/data: injection
+                        link.href = safeUrl(item.link);
+                        link.textContent = item.title;
+
+                        const tag = document.createElement('span');
+                        tag.className = 'gemini-tag';
+                        tag.textContent = `✨ ${item.tag}`;
+
+                        li.appendChild(link);
+                        li.appendChild(tag);
                         list.appendChild(li);
                     });
                 }
