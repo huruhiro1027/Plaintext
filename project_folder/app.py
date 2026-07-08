@@ -1,10 +1,11 @@
 import os
 import json
-import re
 from flask import Flask, render_template, request, jsonify
 import feedparser
 import google.generativeai as genai
 from dotenv import load_dotenv
+
+from utils import build_fallback_tags, extract_json, normalize_tag
 
 load_dotenv()
 
@@ -23,15 +24,6 @@ RSS_FEEDS = {
     "economy": "https://news.yahoo.co.jp/rss/topics/business.xml",
     "sports": "https://news.yahoo.co.jp/rss/topics/sports.xml"
 }
-
-def extract_json(text: str) -> str:
-    """
-    Geminiの出力が ```json ... ``` みたいになっても取り出せるようにする
-    """
-    # コードブロック除去
-    text = re.sub(r"^```json\s*", "", text.strip())
-    text = re.sub(r"\s*```$", "", text.strip())
-    return text.strip()
 
 def generate_tags_with_gemini(titles):
     """
@@ -61,15 +53,14 @@ def generate_tags_with_gemini(titles):
 
         # 念のため：数が合わなければフォールバック
         if not isinstance(tags, list) or len(tags) != len(titles):
-            return ["ニュース"] * len(titles)
+            return build_fallback_tags(len(titles))
 
         # 念のため：文字列化
-        tags = [str(t).strip() if str(t).strip() else "ニュース" for t in tags]
-        return tags
+        return [normalize_tag(t) for t in tags]
 
     except Exception as e:
         print(f"Gemini Error: {e}")
-        return ["ニュース"] * len(titles)
+        return build_fallback_tags(len(titles))
 
 @app.route('/')
 def index():
