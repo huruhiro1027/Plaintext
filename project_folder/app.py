@@ -1,12 +1,16 @@
 import os
 import json
 import re
+import logging
 from flask import Flask, render_template, request, jsonify
 import feedparser
 import google.generativeai as genai
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
@@ -24,6 +28,11 @@ RSS_FEEDS = {
     "sports": "https://news.yahoo.co.jp/rss/topics/sports.xml"
 }
 
+
+class TagGenerationError(Exception):
+    """Geminiによるタグ生成に失敗したことを表す例外"""
+
+
 def extract_json(text: str) -> str:
     """
     Geminiの出力が ```json ... ``` みたいになっても取り出せるようにする
@@ -33,15 +42,19 @@ def extract_json(text: str) -> str:
     text = re.sub(r"\s*```$", "", text.strip())
     return text.strip()
 
+
 def generate_tags_with_gemini(titles):
     """
     Gemini APIを1回だけ呼んで、タイトル一覧に対するタグ一覧を返す
     return: list[str]
+    raises: TagGenerationError  API呼び出しや応答の解析に失敗した場合
     """
-    try:
-        joined = "\n".join([f"{i+1}. {t}" for i, t in enumerate(titles)])
+    if not titles:
+        return []
 
-        prompt = f"""
+    joined = "\n".join([f"{i+1}. {t}" for i, t in enumerate(titles)])
+
+    prompt = f"""
 次のニュースタイトルそれぞれに対して、1単語の短い日本語タグ（名詞）を付けてください。
 例: AI, 宇宙, 株価, 災害, スマホ, サッカー, 地震
 
@@ -53,31 +66,41 @@ def generate_tags_with_gemini(titles):
 タイトル一覧:
 {joined}
 """
+    try:
         response = model.generate_content(prompt)
-        raw = response.text.strip()
-        raw = extract_json(raw)
-
-        tags = json.loads(raw)
-
-        # 念のため：数が合わなければフォールバック
-        if not isinstance(tags, list) or len(tags) != len(titles):
-            return ["ニュース"] * len(titles)
-
-        # 念のため：文字列化
-        tags = [str(t).strip() if str(t).strip() else "ニュース" for t in tags]
-        return tags
-
     except Exception as e:
-        print(f"Gemini Error: {e}")
-        return ["ニュース"] * len(titles)
+        logger.exception("Gemini APIの呼び出しに失敗しました")
+        raise TagGenerationError("Gemini APIの呼び出しに失敗しました") from e
+
+    raw = extract_json((response.text or "").strip())
+
+    try:
+        tags = json.loads(raw)
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.error("Geminiの応答をJSONとして解析できませんでした: %r", raw)
+        raise TagGenerationError("Geminiの応答を解析できませんでした") from e
+
+    if not isinstance(tags, list) or len(tags) != len(titles):
+        logger.error(
+            "Geminiの応答が想定と異なります (期待:%d件, 実際:%r)", len(titles), tags
+        )
+        raise TagGenerationError("Geminiの応答が想定と異なります")
+
+    # 各要素を文字列化し、空文字はフォールバック
+    return [str(t).strip() if str(t).strip() else "ニュース" for t in tags]
+
 
 @app.route('/')
 def index():
     return render_template('index.html')
 
+
 @app.route('/get_news', methods=['POST'])
 def get_news():
-    data = request.json
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "リクエストボディが不正です。JSONを送信してください。"}), 400
+
     category = data.get('category')
 
     rss_url = RSS_FEEDS.get(category)
@@ -86,12 +109,28 @@ def get_news():
 
     feed = feedparser.parse(rss_url)
 
+    # フィード取得・解析エラーを検知して伝播させる
+    status = feed.get("status")
+    if status is not None and status >= 400:
+        logger.error("RSSフィードの取得に失敗しました (status=%s, url=%s)", status, rss_url)
+        return jsonify({"error": "ニュースフィードの取得に失敗しました"}), 502
+
+    if feed.bozo:
+        logger.error("RSSフィードの解析に失敗しました (url=%s): %s", rss_url, feed.bozo_exception)
+        return jsonify({"error": "ニュースフィードの解析に失敗しました"}), 502
+
     # 最新10件
     entries = feed.entries[:10]
+    if not entries:
+        return jsonify({"news": []})
+
     titles = [e.title for e in entries]
 
-    # ★ Geminiは1回だけ呼び出す
-    tags = generate_tags_with_gemini(titles)
+    # ★ Geminiは1回だけ呼び出す。失敗時はデフォルトタグにフォールバックする
+    try:
+        tags = generate_tags_with_gemini(titles)
+    except TagGenerationError:
+        tags = ["ニュース"] * len(titles)
 
     news_list = []
     for entry, tag in zip(entries, tags):
@@ -102,6 +141,7 @@ def get_news():
         })
 
     return jsonify({"news": news_list})
+
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)

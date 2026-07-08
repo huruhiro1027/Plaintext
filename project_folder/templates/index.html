@@ -77,23 +77,32 @@
                     body: JSON.stringify({ category: category })
                 });
                 
-                const data = await res.json();
+                const data = await res.json().catch(() => ({}));
                 loader.style.display = 'none'; // ロード非表示
 
-                if (data.news) {
-                    data.news.forEach(item => {
-                        const li = document.createElement('li');
-                        li.className = 'news-card';
-                        li.innerHTML = `
-                            <a href="${item.link}" target="_blank" class="news-link">${item.title}</a>
-                            <span class="gemini-tag">✨ ${item.tag}</span>
-                        `;
-                        list.appendChild(li);
-                    });
+                if (!res.ok || data.error) {
+                    throw new Error(data.error || `サーバーエラー (${res.status})`);
                 }
+
+                const news = data.news || [];
+                if (news.length === 0) {
+                    list.innerHTML = '<li>ニュースが見つかりませんでした</li>';
+                    return;
+                }
+
+                news.forEach(item => {
+                    const li = document.createElement('li');
+                    li.className = 'news-card';
+                    li.innerHTML = `
+                        <a href="${item.link}" target="_blank" class="news-link">${item.title}</a>
+                        <span class="gemini-tag">✨ ${item.tag}</span>
+                    `;
+                    list.appendChild(li);
+                });
             } catch (err) {
                 console.error(err);
-                loader.innerText = "エラーが発生しました";
+                loader.style.display = 'block';
+                loader.innerText = err.message || "エラーが発生しました";
             }
         }
         
